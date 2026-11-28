@@ -12,7 +12,8 @@ module.exports = async (req, res) => {
   u.search = new URLSearchParams({
     response_type: "code", client_id: process.env.CANVA_CLIENT_ID,
     redirect_uri: process.env.CANVA_REDIRECT_URI,
-    code_challenge: challenge, code_challenge_method: "s256", scope: SCOPES, state
+    code_challenge: challenge, code_challenge_method: "s256", state,
+    ...(SCOPES ? { scope: SCOPES } : {})
   }).toString();
   res.redirect(302, u.toString());
 };
