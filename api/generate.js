@@ -1,10 +1,21 @@
-// POST /api/generate  header: x-api-key   body: { prompt, designType, format, debug }
-const { mcpSession, payloads, walk, urlsIn, firstKey } = require("../lib/canva");
+// POST /api/generate  body: { prompt, designType, format, debug }   (header x-api-key only if APP_API_KEY is set)
+const { mcpSession, redis, payloads, walk, urlsIn, firstKey } = require("../lib/canva");
 
 module.exports = async (req, res) => {
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
-  if (!process.env.APP_API_KEY || req.headers["x-api-key"] !== process.env.APP_API_KEY)
+  // APP_API_KEY is optional. If you set it, callers must send it in the x-api-key header.
+  if (process.env.APP_API_KEY && req.headers["x-api-key"] !== process.env.APP_API_KEY)
     return res.status(401).json({ error: "Wrong or missing access key" });
+
+  // Per-visitor hourly limit so one person can't use up the shared Canva account.
+  try {
+    const limit = parseInt(process.env.RATE_LIMIT_PER_HOUR || "10", 10);
+    const ip = (req.headers["x-forwarded-for"] || "unknown").split(",")[0].trim();
+    const bucket = "rl:" + ip + ":" + Math.floor(Date.now() / 3600000);
+    const n = await redis("INCR", bucket);
+    if (n === 1) await redis("EXPIRE", bucket, "3700");
+    if (n > limit) return res.status(429).json({ ok: false, error: "You've reached the hourly limit. Please try again later." });
+  } catch (e) { /* if Redis is down, the token lookup below will report it */ }
 
   const { prompt, designType = "poster", format = "png", debug = false } = req.body || {};
   if (!prompt) return res.status(400).json({ error: "prompt is required" });

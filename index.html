@@ -35,9 +35,7 @@
   <h1>Prompt to design</h1>
   <p class="lead">Describe what you want and download the result. No Canva login needed.</p>
   <section>
-    <label for="key">Access key <span class="small">(test page only; Scripten's server will send this itself)</span></label>
-    <input id="key" type="password" autocomplete="off">
-    <label for="prompt">What should be made?</label>
+    <label for="prompt" style="margin-top:0">What should be made?</label>
     <textarea id="prompt" placeholder="A bold launch poster for a coffee brand, warm colours, headline: Wake up slowly"></textarea>
     <div class="row">
       <div><label for="type">Design type</label>
@@ -48,22 +46,24 @@
     </div>
     <div class="actions"><button id="go">Generate</button><span id="status" class="status"></span></div>
     <div id="out"></div>
-    <details style="margin-top:14px"><summary class="small">Technical details</summary><pre id="raw"></pre></details>
+    <details id="dbg" class="hidden" style="margin-top:14px"><summary class="small">Technical details</summary><pre id="raw"></pre></details>
   </section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
+const DEBUG = new URLSearchParams(location.search).has("debug");
+if (DEBUG) $("dbg").classList.remove("hidden");
 $("go").onclick = async () => {
   const btn = $("go"); btn.disabled = true; $("out").innerHTML = ""; $("raw").textContent = "";
   $("status").className = "status"; $("status").textContent = "Generating… this can take up to a minute.";
   try {
     const r = await fetch("/api/generate", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-api-key": $("key").value },
-      body: JSON.stringify({ prompt: $("prompt").value, designType: $("type").value.trim(), format: $("format").value, debug: true })
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: $("prompt").value, designType: $("type").value.trim(), format: $("format").value, debug: DEBUG })
     });
     const j = await r.json();
-    $("raw").textContent = JSON.stringify(j, null, 2).slice(0, 6000);
+    if (DEBUG) $("raw").textContent = JSON.stringify(j, null, 2).slice(0, 6000);
     if (!r.ok || !j.ok) throw new Error(j.error || "Request failed (" + r.status + ")");
     const fmt = j.format;
     $("out").innerHTML = j.urls.map((u, i) => `<div class="item">
