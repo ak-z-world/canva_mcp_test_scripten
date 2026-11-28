@@ -4,8 +4,8 @@ const { mcpSession, redis, payloads, walk, urlsIn, firstKey } = require("../lib/
 module.exports = async (req, res) => {
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
   // APP_API_KEY is optional. If you set it, callers must send it in the x-api-key header.
-  // if (process.env.APP_API_KEY && req.headers["x-api-key"] !== process.env.APP_API_KEY)
-  //  return res.status(401).json({ error: "Wrong or missing access key" });
+  if (process.env.APP_API_KEY && req.headers["x-api-key"] !== process.env.APP_API_KEY)
+    return res.status(401).json({ error: "Wrong or missing access key" });
 
   // Per-visitor hourly limit so one person can't use up the shared Canva account.
   try {
@@ -30,18 +30,33 @@ module.exports = async (req, res) => {
     trace.push({ tool: "generate-design", result: g });
 
     const gParts = payloads(g);
-    const jobId = firstKey(gParts, "job_id");
+    // PATCHED 2026-11-28: Canva's generate-design reply does not expose the job id
+    // under "job_id" where the original code looked — the create-design-from-candidate
+    // call was sent job_id: null and Canva rejected it (-32602). Search every common
+    // variant, including a nested job object ({ job: { id: ... } }).
+    const JOB_KEYS = ["job_id", "jobId", "jobID", "generation_id", "generationId"];
+    const pick = (o, keys) => { for (const k of keys) if (o && o[k] != null) return o[k]; return null; };
+    let jobId = null;
+    gParts.forEach(p => walk(p, o => {
+      if (jobId == null) jobId = pick(o, JOB_KEYS);
+      if (jobId == null && o.job && typeof o.job === "object") jobId = pick(o.job, ["id", ...JOB_KEYS]);
+    }));
     const cands = [];
-    gParts.forEach(p => walk(p, o => { if (o.candidate_id) cands.push(o); }));
+    gParts.forEach(p => walk(p, o => { if (o.candidate_id || o.candidateId) cands.push(o); }));
     if (!cands.length) throw new Error("No design candidates returned (see trace).");
     const c = cands[0];
+    const candidateId = c.candidate_id || c.candidateId;
+    const candJobId = pick(c, JOB_KEYS) || jobId;
+    if (!candJobId && !(c.design_id || c.designId))
+      throw new Error("Candidates returned but no job id found under any known key. Top-level keys seen: " +
+        JSON.stringify(gParts.map(p => Object.keys(p || {}))) + " (see trace).");
 
-    let designId = c.design_id || null;
+    let designId = c.design_id || c.designId || null;
     if (!designId) {
-      const d = await mcp.call("create-design-from-candidate", { job_id: c.job_id || jobId, candidate_id: c.candidate_id });
+      const d = await mcp.call("create-design-from-candidate", { job_id: candJobId, candidate_id: candidateId });
       trace.push({ tool: "create-design-from-candidate", result: d });
       const dParts = payloads(d);
-      designId = firstKey(dParts, "design_id") || firstKey(dParts, "id");
+      designId = firstKey(dParts, "design_id") || firstKey(dParts, "designId") || firstKey(dParts, "id");
     }
     if (!designId) throw new Error("No design ID returned (see trace).");
 
