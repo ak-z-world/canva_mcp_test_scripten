@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canva MCP wrapper</title>
+<style>
+  :root{
+    --bg:#eef0f4; --surface:#ffffff; --ink:#14172b; --muted:#5b6078; --line:#d6d9e3;
+    --accent:#5b2ee8; --accent-ink:#ffffff; --ok:#12805c; --err:#b3261e;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#10121c; --surface:#181b29; --ink:#eceef7; --muted:#9aa0bb; --line:#2b3046;
+      --accent:#8f6bff; --accent-ink:#10121c; --ok:#4cc79b; --err:#ff8a80; color-scheme: dark; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.5 "IBM Plex Sans","Segoe UI",system-ui,sans-serif}
+  main{max-width:920px;margin:0 auto;padding:32px 20px 80px}
+  h1{font-size:28px;letter-spacing:-.02em;margin:0 0 4px}
+  p.lead{margin:0 0 24px;color:var(--muted)}
+  section{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:20px;margin-bottom:16px}
+  h2{font-size:16px;margin:0 0 12px}
+  label{display:block;font-size:14px;color:var(--muted);margin:12px 0 4px}
+  input,select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--bg);
+    border:1px solid var(--line);border-radius:6px;padding:9px 11px}
+  textarea{min-height:92px;resize:vertical}
+  input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{
+    outline:2px solid var(--accent);outline-offset:2px}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:600px){.row{grid-template-columns:1fr}}
+  button,a.btn{font:inherit;font-weight:600;cursor:pointer;border:1px solid var(--accent);
+    background:var(--accent);color:var(--accent-ink);border-radius:6px;padding:9px 16px;
+    text-decoration:none;display:inline-block}
+  button.ghost,a.ghost{background:transparent;color:var(--accent)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .actions{margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .status{font-size:14px;color:var(--muted)}
+  .status.ok{color:var(--ok)} .status.err{color:var(--err)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+  .card{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg)}
+  .card img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:var(--surface)}
+  .card .pad{padding:10px}
+  .result img,.result video{max-width:100%;border-radius:8px;border:1px solid var(--line);display:block}
+  .result .item{margin-bottom:16px}
+  details{margin-top:8px}
+  summary{cursor:pointer;color:var(--muted);font-size:14px}
+  pre{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;
+    overflow:auto;max-height:260px;font:12px/1.45 ui-monospace,Consolas,monospace;margin:8px 0 0}
+  .hidden{display:none}
+  .small{font-size:13px;color:var(--muted)}
+  code{font:13px ui-monospace,Consolas,monospace;background:var(--bg);padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Canva MCP wrapper</h1>
+  <p class="lead">Describe what you want. Canva generates it, you pick one, and download it.</p>
+
+  <!-- 1. Connect -->
+  <section id="connectBox">
+    <h2>1. Connect to Canva</h2>
+    <div class="row">
+      <div>
+        <label for="mcpUrl">MCP server URL</label>
+        <input id="mcpUrl" value="https://mcp.canva.com/mcp">
+      </div>
+      <div>
+        <label for="clientId">OAuth client ID <span class="small">(leave empty to try auto-registration)</span></label>
+        <input id="clientId" placeholder="From Canva Developer Portal" autocomplete="off">
+      </div>
+    </div>
+    <label for="clientSecret">OAuth client secret <span class="small">(POC only: visible to anyone who can open this page)</span></label>
+    <input id="clientSecret" type="password" placeholder="From Canva Developer Portal" autocomplete="off">
+    <p class="small">Redirect URL to register in Canva: <code id="redirectUri"></code></p>
+    <div class="actions">
+      <button id="connectBtn">Connect Canva</button>
+      <button id="disconnectBtn" class="ghost hidden">Disconnect</button>
+      <span id="connectStatus" class="status">Not connected</span>
+    </div>
+  </section>
+
+  <!-- 2. Generate -->
+  <section id="genBox">
+    <h2>2. Generate</h2>
+    <label for="prompt">What should Canva make?</label>
+    <textarea id="prompt" placeholder="A bold launch poster for a coffee brand, warm colours, headline: Wake up slowly"></textarea>
+    <div class="row">
+      <div>
+        <label for="designType">Design type</label>
+        <input id="designType" list="types" value="poster">
+        <datalist id="types"></datalist>
+      </div>
+      <div>
+        <label for="format">Download format</label>
+        <select id="format">
+          <option value="png">PNG image</option>
+          <option value="jpg">JPG image</option>
+          <option value="pdf">PDF</option>
+          <option value="mp4">MP4 video</option>
+          <option value="gif">GIF</option>
+        </select>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="genBtn" disabled>Generate</button>
+      <span id="genStatus" class="status"></span>
+    </div>
+  </section>
+
+  <!-- 3. Candidates -->
+  <section id="candBox" class="hidden">
+    <h2>3. Pick a design</h2>
+    <div id="cands" class="grid"></div>
+  </section>
+
+  <!-- 4. Result -->
+  <section id="resBox" class="hidden">
+    <h2>4. Your file</h2>
+    <div id="result" class="result"></div>
+    <span id="resStatus" class="status"></span>
+  </section>
+
+  <section>
+    <h2>Debug</h2>
+    <p class="small">Tools the server reported, and every request/response. Use this to adjust argument names if a call fails.</p>
+    <details><summary>Available tools</summary><pre id="toolsLog">Connect first.</pre></details>
+    <details><summary>Request log</summary><pre id="log"></pre></details>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const REDIRECT = location.origin + location.pathname;
+$("redirectUri").textContent = REDIRECT;
+
+const store = {
+  get: k => { try { return JSON.parse(sessionStorage.getItem(k)); } catch { return null; } },
+  set: (k, v) => { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  del: k => { try { sessionStorage.removeItem(k); } catch {} }
+};
+
+let tools = [];
+let rpcId = 1;
+let sessionId = null;
+let lastJobId = null;
+
+function log(label, data) {
+  const el = $("log");
+  let txt = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+  if (txt && txt.length > 4000) txt = txt.slice(0, 4000) + "\n…(truncated)";
+  el.textContent += `\n[${new Date().toLocaleTimeString()}] ${label}\n${txt}\n`;
+}
+function setStatus(id, msg, kind) {
+  const el = $(id); el.textContent = msg; el.className = "status" + (kind ? " " + kind : "");
+}
+
+/* ---------- OAuth 2.1 (PKCE, discovery, optional dynamic registration) ---------- */
+const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf)))
+  .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const rand = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
+async function sha256(s) { return crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)); }
+
+function tokenHeaders(id, secret) {
+  const h = { "Content-Type": "application/x-www-form-urlencoded" };
+  if (secret) h.Authorization = "Basic " + btoa(id + ":" + secret);
+  return h;
+}
+
+async function getJson(url) {
+  const r = await fetch(url, { headers: { Accept: "application/json" } });
+  if (!r.ok) throw new Error(`${url} → ${r.status}`);
+  return r.json();
+}
+
+async function discover(mcpUrl) {
+  const origin = new URL(mcpUrl).origin;
+  let authServer = origin;
+  try {
+    const pr = await getJson(origin + "/.well-known/oauth-protected-resource");
+    if (pr.authorization_servers && pr.authorization_servers[0]) authServer = pr.authorization_servers[0];
+  } catch (e) { log("protected-resource discovery failed (continuing)", String(e)); }
+  const meta = await getJson(authServer.replace(/\/$/, "") + "/.well-known/oauth-authorization-server");
+  log("auth server metadata", meta);
+  return meta;
+}
+
+async function connect() {
+  try {
+    setStatus("connectStatus", "Discovering…");
+    const mcpUrl = $("mcpUrl").value.trim();
+    const meta = await discover(mcpUrl);
+    let clientId = $("clientId").value.trim();
+    if (!clientId) {
+      if (!meta.registration_endpoint) throw new Error("Server has no auto-registration. Enter an OAuth client ID.");
+      const reg = await fetch(meta.registration_endpoint, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          client_name: "Canva MCP wrapper (POC)", redirect_uris: [REDIRECT],
+          grant_types: ["authorization_code", "refresh_token"], response_types: ["code"],
+          token_endpoint_auth_method: "none"
+        })
+      });
+      if (!reg.ok) throw new Error("Auto-registration failed (" + reg.status + "). Enter an OAuth client ID.");
+      clientId = (await reg.json()).client_id;
+    }
+    const verifier = rand(48), state = rand(16);
+    const clientSecret = $("clientSecret").value.trim();
+    store.set("oauth", { verifier, state, clientId, clientSecret, tokenEndpoint: meta.token_endpoint, mcpUrl });
+    const u = new URL(meta.authorization_endpoint);
+    u.search = new URLSearchParams({
+      response_type: "code", client_id: clientId, redirect_uri: REDIRECT,
+      code_challenge: b64url(await sha256(verifier)), code_challenge_method: "S256", state
+    }).toString();
+    location.href = u.toString();
+  } catch (e) {
+    setStatus("connectStatus", e.message + (e instanceof TypeError ? " (likely blocked by CORS, see notes)" : ""), "err");
+    log("connect error", String(e));
+  }
+}
+
+async function handleCallback() {
+  const p = new URLSearchParams(location.search);
+  if (!p.get("code")) return;
+  const o = store.get("oauth");
+  history.replaceState({}, "", REDIRECT);
+  if (!o || o.state !== p.get("state")) { setStatus("connectStatus", "OAuth state mismatch. Try again.", "err"); return; }
+  try {
+    const r = await fetch(o.tokenEndpoint, {
+      method: "POST", headers: tokenHeaders(o.clientId, o.clientSecret),
+      body: new URLSearchParams({
+        grant_type: "authorization_code", code: p.get("code"), redirect_uri: REDIRECT,
+        client_id: o.clientId, code_verifier: o.verifier
+      })
+    });
+    const t = await r.json();
+    if (!r.ok) throw new Error(t.error_description || t.error || r.status);
+    store.set("token", { ...t, clientId: o.clientId, clientSecret: o.clientSecret, tokenEndpoint: o.tokenEndpoint, mcpUrl: o.mcpUrl,
+      expiresAt: Date.now() + (t.expires_in || 3600) * 1000 });
+  } catch (e) { setStatus("connectStatus", "Token exchange failed: " + e.message, "err"); log("token error", String(e)); }
+}
+
+async function accessToken() {
+  let t = store.get("token");
+  if (!t) throw new Error("Not connected");
+  if (Date.now() > t.expiresAt - 30000 && t.refresh_token) {
+    const r = await fetch(t.tokenEndpoint, {
+      method: "POST", headers: tokenHeaders(t.clientId, t.clientSecret),
+      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: t.refresh_token, client_id: t.clientId })
+    });
+    if (r.ok) {
+      const n = await r.json();
+      t = { ...t, ...n, expiresAt: Date.now() + (n.expires_in || 3600) * 1000 };
+      store.set("token", t);
+    }
+  }
+  return t.access_token;
+}
+
+/* ---------- MCP over Streamable HTTP ---------- */
+async function rpc(method, params, isNotification) {
+  const body = { jsonrpc: "2.0", method, params };
+  const id = isNotification ? undefined : rpcId++;
+  if (!isNotification) body.id = id;
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json, text/event-stream",
+    Authorization: "Bearer " + await accessToken()
+  };
+  if (sessionId) headers["Mcp-Session-Id"] = sessionId;
+  log("→ " + method, body);
+  const res = await fetch(store.get("token").mcpUrl, { method: "POST", headers, body: JSON.stringify(body) });
+  const sid = res.headers.get("Mcp-Session-Id");
+  if (sid) sessionId = sid;
+  if (isNotification) return null;
+  if (!res.ok) throw new Error(`MCP ${method} → HTTP ${res.status}`);
+  const text = await res.text();
+  let msg = null;
+  if ((res.headers.get("Content-Type") || "").includes("text/event-stream")) {
+    for (const line of text.split("\n")) {
+      if (!line.startsWith("data:")) continue;
+      try { const j = JSON.parse(line.slice(5).trim()); if (j.id === id) msg = j; } catch {}
+    }
+  } else { msg = JSON.parse(text); }
+  log("← " + method, msg);
+  if (!msg) throw new Error("No response for " + method);
+  if (msg.error) throw new Error(msg.error.message || JSON.stringify(msg.error));
+  return msg.result;
+}
+
+async function initMcp() {
+  sessionId = null;
+  await rpc("initialize", {
+    protocolVersion: "2025-03-26", capabilities: {},
+    clientInfo: { name: "canva-wrapper-poc", version: "0.1" }
+  });
+  await rpc("notifications/initialized", {}, true);
+  const r = await rpc("tools/list", {});
+  tools = r.tools || [];
+  $("toolsLog").textContent = tools.map(t => `${t.name}\n  ${JSON.stringify(t.inputSchema?.properties || {})}`).join("\n\n");
+}
+
+const findTool = frag => tools.find(t => t.name === frag) ||
+  tools.find(t => t.name.replace(/_/g, "-").toLowerCase().includes(frag));
+
+async function callTool(frag, args) {
+  const t = findTool(frag);
+  if (!t) throw new Error(`Tool "${frag}" not found on server. See Debug → Available tools.`);
+  const r = await rpc("tools/call", { name: t.name, arguments: args });
+  if (r.isError) throw new Error((r.content || []).map(c => c.text).join(" ") || "Tool error");
+  return r;
+}
+
+/* ---------- Result parsing helpers ---------- */
+function payloads(result) {
+  const out = [];
+  if (result.structuredContent) out.push(result.structuredContent);
+  for (const c of result.content || []) {
+    if (c.type === "text") {
+      try { out.push(JSON.parse(c.text)); } catch { out.push({ _text: c.text }); }
+    } else if (c.type === "image") {
+      out.push({ _inline: `data:${c.mimeType};base64,${c.data}` });
+    }
+  }
+  return out;
+}
+function walk(o, fn) {
+  if (Array.isArray(o)) o.forEach(x => walk(x, fn));
+  else if (o && typeof o === "object") { fn(o); Object.values(o).forEach(v => walk(v, fn)); }
+}
+function urlsIn(o) {
+  const urls = [];
+  const re = /https?:\/\/[^\s"')<>]+/g;
+  const scan = v => {
+    if (typeof v === "string") (v.match(re) || []).forEach(u => urls.push(u));
+    else if (v && typeof v === "object") Object.values(v).forEach(scan);
+  };
+  scan(o);
+  return [...new Set(urls)];
+}
+function firstKey(parts, key) {
+  let found = null;
+  parts.forEach(p => walk(p, o => { if (found == null && o[key] != null) found = o[key]; }));
+  return found;
+}
+
+/* ---------- App flow ---------- */
+function populateTypes() {
+  const t = findTool("generate-design");
+  const en = t?.inputSchema?.properties?.design_type?.enum
+    || t?.inputSchema?.properties?.design_type?.oneOf?.map(x => x.const).filter(Boolean);
+  const list = en && en.length ? en : ["poster", "instagram_post", "presentation", "flyer", "doc", "video"];
+  $("types").innerHTML = list.map(v => `<option value="${v}">`).join("");
+}
+
+async function generate() {
+  $("genBtn").disabled = true;
+  $("candBox").classList.add("hidden"); $("resBox").classList.add("hidden");
+  setStatus("genStatus", "Generating…");
+  try {
+    const query = $("prompt").value.trim();
+    if (!query) throw new Error("Describe what you want first.");
+    const props = findTool("generate-design")?.inputSchema?.properties || {};
+    const args = {};
+    args[props.query ? "query" : props.prompt ? "prompt" : "query"] = query;
+    const dt = $("designType").value.trim();
+    if (dt) args.design_type = dt;
+    const r = await callTool("generate-design", args);
+    const parts = payloads(r);
+    lastJobId = firstKey(parts, "job_id");
+    const cands = [];
+    parts.forEach(p => walk(p, o => { if (o.candidate_id) cands.push(o); }));
+    if (!cands.length) {
+      // No structured candidates: show whatever came back
+      const urls = urlsIn(parts);
+      if (!urls.length) throw new Error("No candidates in response. Check the request log.");
+      cands.push(...urls.map(u => ({ _url: u })));
+    }
+    renderCandidates(cands);
+    setStatus("genStatus", `${cands.length} option(s) ready`, "ok");
+  } catch (e) { setStatus("genStatus", e.message, "err"); }
+  $("genBtn").disabled = false;
+}
+
+function renderCandidates(cands) {
+  const box = $("cands"); box.innerHTML = "";
+  cands.forEach((c, i) => {
+    const thumb = c.thumbnails?.[0]?.url || c.thumbnail?.url || c.thumbnail_url || c.preview_url || c._url || urlsIn(c)[0] || "";
+    const card = document.createElement("div"); card.className = "card";
+    card.innerHTML = `${thumb ? `<img alt="Option ${i + 1}" src="${thumb}" referrerpolicy="no-referrer">` : ""}
+      <div class="pad"><button>Use option ${i + 1}</button></div>`;
+    card.querySelector("button").onclick = e => pick(c, e.target);
+    box.appendChild(card);
+  });
+  $("candBox").classList.remove("hidden");
+}
+
+async function pick(c, btn) {
+  btn.disabled = true;
+  $("resBox").classList.remove("hidden");
+  $("result").innerHTML = "";
+  setStatus("resStatus", "Creating design…");
+  try {
+    let designId = c.design_id || null;
+    if (!designId && c.candidate_id) {
+      const r = await callTool("create-design-from-candidate", { job_id: c.job_id || lastJobId, candidate_id: c.candidate_id });
+      const parts = payloads(r);
+      designId = firstKey(parts, "design_id") || firstKey(parts, "id");
+    }
+    if (!designId) throw new Error("Could not find a design ID. Check the request log.");
+    setStatus("resStatus", "Exporting…");
+    const fmt = $("format").value;
+    const r = await callTool("export-design", { design_id: designId, format: { type: fmt } });
+    const parts = payloads(r);
+    const urls = urlsIn(parts).filter(u => !/canva\.com\/design\//.test(u) || /export|media/.test(u));
+    if (!urls.length) throw new Error("Export returned no download URL. Check the request log.");
+    const wrap = $("result");
+    urls.forEach((u, i) => {
+      const item = document.createElement("div"); item.className = "item";
+      const media = fmt === "mp4" ? `<video controls src="${u}"></video>`
+        : (fmt === "png" || fmt === "jpg" || fmt === "gif") ? `<img alt="Export ${i + 1}" src="${u}" referrerpolicy="no-referrer">` : "";
+      item.innerHTML = `${media}<div class="actions">
+        <a class="btn" href="${u}" download="canva-${i + 1}.${fmt}" target="_blank" rel="noopener">Download ${fmt.toUpperCase()}</a>
+        <a class="btn ghost" href="${u}" target="_blank" rel="noopener">Open in new tab</a></div>`;
+      wrap.appendChild(item);
+    });
+    setStatus("resStatus", "Done. Export links are signed and expire, so download soon.", "ok");
+  } catch (e) { setStatus("resStatus", e.message, "err"); }
+  btn.disabled = false;
+}
+
+async function boot() {
+  $("connectBtn").onclick = connect;
+  $("genBtn").onclick = generate;
+  $("disconnectBtn").onclick = () => { store.del("token"); store.del("oauth"); location.reload(); };
+  await handleCallback();
+  if (store.get("token")) {
+    try {
+      setStatus("connectStatus", "Connecting to MCP…");
+      await initMcp();
+      setStatus("connectStatus", `Connected · ${tools.length} tools`, "ok");
+      $("connectBtn").classList.add("hidden"); $("disconnectBtn").classList.remove("hidden");
+      $("genBtn").disabled = false;
+      populateTypes();
+    } catch (e) {
+      setStatus("connectStatus", e.message + (e instanceof TypeError ? " (likely blocked by CORS, see notes)" : ""), "err");
+      log("init error", String(e));
+    }
+  }
+}
+boot();
+</script>
+</body>
+</html>
