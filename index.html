@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prompt to design</title>
+<style>
+  :root{--bg:#eef0f4;--surface:#fff;--ink:#14172b;--muted:#5b6078;--line:#d6d9e3;--accent:#5b2ee8;--accent-ink:#fff;--ok:#12805c;--err:#b3261e;color-scheme:light}
+  @media (prefers-color-scheme:dark){:root{--bg:#10121c;--surface:#181b29;--ink:#eceef7;--muted:#9aa0bb;--line:#2b3046;--accent:#8f6bff;--accent-ink:#10121c;--ok:#4cc79b;--err:#ff8a80;color-scheme:dark}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans","Segoe UI",system-ui,sans-serif}
+  main{max-width:720px;margin:0 auto;padding:32px 20px 80px}
+  h1{font-size:28px;letter-spacing:-.02em;margin:0 0 4px}
+  p.lead{margin:0 0 24px;color:var(--muted)}
+  section{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:20px;margin-bottom:16px}
+  label{display:block;font-size:14px;color:var(--muted);margin:12px 0 4px}
+  label:first-child{margin-top:0}
+  input,select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:9px 11px}
+  textarea{min-height:100px;resize:vertical}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:600px){.row{grid-template-columns:1fr}}
+  button,a.btn{font:inherit;font-weight:600;cursor:pointer;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);border-radius:6px;padding:9px 16px;text-decoration:none;display:inline-block}
+  a.ghost{background:transparent;color:var(--accent)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .actions{margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .status{font-size:14px;color:var(--muted)} .status.ok{color:var(--ok)} .status.err{color:var(--err)}
+  .item{margin-top:16px} .item img,.item video{max-width:100%;border-radius:8px;border:1px solid var(--line);display:block}
+  pre{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;overflow:auto;max-height:240px;font:12px/1.45 ui-monospace,Consolas,monospace}
+  .hidden{display:none} .small{font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Prompt to design</h1>
+  <p class="lead">Describe what you want and download the result. No Canva login needed.</p>
+  <section>
+    <label for="key">Access key <span class="small">(test page only; Scripten's server will send this itself)</span></label>
+    <input id="key" type="password" autocomplete="off">
+    <label for="prompt">What should be made?</label>
+    <textarea id="prompt" placeholder="A bold launch poster for a coffee brand, warm colours, headline: Wake up slowly"></textarea>
+    <div class="row">
+      <div><label for="type">Design type</label>
+        <input id="type" list="types" value="poster">
+        <datalist id="types"><option value="poster"><option value="instagram_post"><option value="presentation"><option value="flyer"><option value="video"></datalist></div>
+      <div><label for="format">Download format</label>
+        <select id="format"><option value="png">PNG image</option><option value="jpg">JPG image</option><option value="pdf">PDF</option><option value="mp4">MP4 video</option><option value="gif">GIF</option></select></div>
+    </div>
+    <div class="actions"><button id="go">Generate</button><span id="status" class="status"></span></div>
+    <div id="out"></div>
+    <details style="margin-top:14px"><summary class="small">Technical details</summary><pre id="raw"></pre></details>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+$("go").onclick = async () => {
+  const btn = $("go"); btn.disabled = true; $("out").innerHTML = ""; $("raw").textContent = "";
+  $("status").className = "status"; $("status").textContent = "Generating… this can take up to a minute.";
+  try {
+    const r = await fetch("/api/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-api-key": $("key").value },
+      body: JSON.stringify({ prompt: $("prompt").value, designType: $("type").value.trim(), format: $("format").value, debug: true })
+    });
+    const j = await r.json();
+    $("raw").textContent = JSON.stringify(j, null, 2).slice(0, 6000);
+    if (!r.ok || !j.ok) throw new Error(j.error || "Request failed (" + r.status + ")");
+    const fmt = j.format;
+    $("out").innerHTML = j.urls.map((u, i) => `<div class="item">
+      ${fmt === "mp4" ? `<video controls src="${u}"></video>` : /png|jpg|gif/.test(fmt) ? `<img alt="Result ${i + 1}" src="${u}" referrerpolicy="no-referrer">` : ""}
+      <div class="actions"><a class="btn" href="${u}" download target="_blank" rel="noopener">Download ${fmt.toUpperCase()}</a>
+      <a class="btn ghost" href="${u}" target="_blank" rel="noopener">Open in new tab</a></div></div>`).join("");
+    $("status").className = "status ok"; $("status").textContent = "Done. Links expire, so download soon.";
+  } catch (e) { $("status").className = "status err"; $("status").textContent = e.message; }
+  btn.disabled = false;
+};
+</script>
+</body>
+</html>
