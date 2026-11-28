@@ -64,7 +64,7 @@
     <div class="row">
       <div>
         <label for="mcpUrl">MCP server URL</label>
-        <input id="mcpUrl" value="https://mcp.canva.com/mcp">
+        <input id="mcpUrl" value="https://api.canva.com/connect/v1/mcp">
       </div>
       <div>
         <label for="clientId">OAuth client ID <span class="small">(leave empty to try auto-registration)</span></label>
@@ -178,6 +178,13 @@ async function getJson(url) {
 }
 
 async function discover(mcpUrl) {
+  // Developer Portal apps (client ID + secret) use Canva's standard OAuth endpoints
+  if (new URL(mcpUrl).hostname === "api.canva.com") {
+    return {
+      authorization_endpoint: "https://www.canva.com/api/oauth/authorize",
+      token_endpoint: "https://api.canva.com/rest/v1/oauth/token"
+    };
+  }
   const origin = new URL(mcpUrl).origin;
   let authServer = origin;
   try {
