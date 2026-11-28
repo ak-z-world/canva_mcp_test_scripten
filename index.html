@@ -163,6 +163,8 @@ const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf)))
 const rand = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
 async function sha256(s) { return crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)); }
 
+const CANVA_SCOPES = "design:content:read design:content:write design:meta:read design:meta:write asset:read asset:write folder:read folder:write brandtemplate:meta:read brandtemplate:content:read comment:read comment:write";
+
 function tokenHeaders(id, secret) {
   const h = { "Content-Type": "application/x-www-form-urlencoded" };
   if (secret) h.Authorization = "Basic " + btoa(id + ":" + secret);
@@ -210,10 +212,15 @@ async function connect() {
     const clientSecret = $("clientSecret").value.trim();
     store.set("oauth", { verifier, state, clientId, clientSecret, tokenEndpoint: meta.token_endpoint, mcpUrl });
     const u = new URL(meta.authorization_endpoint);
-    u.search = new URLSearchParams({
+    const params = {
       response_type: "code", client_id: clientId, redirect_uri: REDIRECT,
-      code_challenge: b64url(await sha256(verifier)), code_challenge_method: "S256", state
-    }).toString();
+      code_challenge: b64url(await sha256(verifier)), code_challenge_method: "s256", state
+    };
+    // Canva's portal template always sends a scope list
+    const scope = (meta.scopes_supported || []).join(" ") || CANVA_SCOPES;
+    if (scope) params.scope = scope;
+    u.search = new URLSearchParams(params).toString();
+    log("authorize URL (no secrets)", u.toString());
     location.href = u.toString();
   } catch (e) {
     setStatus("connectStatus", e.message + (e instanceof TypeError ? " (likely blocked by CORS, see notes)" : ""), "err");
